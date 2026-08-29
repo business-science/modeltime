@@ -1,5 +1,6 @@
 # modeltime 1.3.5
 
+- Fix model fitting when `modeltime` is loaded but not attached by namespace-qualifying its parsnip fit registrations.
 - Fix `arima_boost()` example failure on R-devel by adding a default for `include.constant` in the ARIMA-XGBoost bridge.
 
 # modeltime 1.3.4
