@@ -502,6 +502,93 @@ test_that("Models for Mega Test", {
 })
 
 
+test_that("Workflow with step_scale() preserves training preprocessing (#256)", {
+
+    skip_on_cran()
+
+    spec_lm <- parsnip::linear_reg() %>%
+        parsnip::set_engine("lm")
+
+    rec_base <- recipes::recipe(value ~ date, data = m750) %>%
+        recipes::update_role(date, new_role = "time_index") %>%
+        recipes::step_mutate(
+            date_num  = as.numeric(date),
+            month_num = lubridate::month(date)
+        )
+
+    rec_scaled <- rec_base %>%
+        recipes::step_scale(recipes::all_numeric_predictors())
+
+    wflw_base <- workflows::workflow() %>%
+        workflows::add_recipe(rec_base) %>%
+        workflows::add_model(spec_lm) %>%
+        generics::fit(rsample::training(splits))
+
+    wflw_scaled <- workflows::workflow() %>%
+        workflows::add_recipe(rec_scaled) %>%
+        workflows::add_model(spec_lm) %>%
+        generics::fit(rsample::training(splits))
+
+    calibration_tbl <- modeltime_table(wflw_base, wflw_scaled) %>%
+        modeltime_calibrate(new_data = rsample::testing(splits))
+
+    acc_tbl <- calibration_tbl %>%
+        modeltime_accuracy()
+
+    expect_equal(acc_tbl$mae[1], acc_tbl$mae[2], tolerance = 1e-6)
+    expect_equal(acc_tbl$rmse[1], acc_tbl$rmse[2], tolerance = 1e-6)
+
+    fc_tbl <- calibration_tbl %>%
+        modeltime_forecast(
+            new_data    = rsample::testing(splits),
+            actual_data = m750
+        )
+
+    pred_base   <- fc_tbl %>% dplyr::filter(.model_id == 1) %>% dplyr::pull(.value)
+    pred_scaled <- fc_tbl %>% dplyr::filter(.model_id == 2) %>% dplyr::pull(.value)
+
+    expect_equal(
+        pred_scaled,
+        stats::predict(wflw_scaled, rsample::testing(splits))$.pred,
+        tolerance = 1e-6
+    )
+    expect_equal(pred_scaled, pred_base, tolerance = 1e-6)
+
+    refit_tbl <- calibration_tbl %>%
+        modeltime_refit(data = m750)
+
+    future_tbl <- timetk::future_frame(m750, .length_out = "1 year")
+    fc_refit <- refit_tbl %>%
+        modeltime_forecast(new_data = future_tbl)
+
+    refit_pred_base   <- fc_refit %>% dplyr::filter(.model_id == 1) %>% dplyr::pull(.value)
+    refit_pred_scaled <- fc_refit %>% dplyr::filter(.model_id == 2) %>% dplyr::pull(.value)
+
+    expect_equal(
+        refit_pred_scaled,
+        stats::predict(refit_tbl$.model[[2]], future_tbl)$.pred,
+        tolerance = 1e-6
+    )
+    expect_equal(refit_pred_scaled, refit_pred_base, tolerance = 1e-6)
+
+    wflw_formula <- workflows::workflow() %>%
+        workflows::add_formula(value ~ date) %>%
+        workflows::add_model(spec_lm) %>%
+        generics::fit(rsample::training(splits))
+
+    fc_formula <- modeltime_table(wflw_formula) %>%
+        modeltime_calibrate(new_data = rsample::testing(splits)) %>%
+        modeltime_forecast(new_data = rsample::testing(splits))
+
+    expect_equal(
+        fc_formula$.value,
+        stats::predict(wflw_formula, rsample::testing(splits))$.pred,
+        tolerance = 1e-6
+    )
+
+})
+
+
 
 
 
