@@ -919,13 +919,12 @@ mdl_time_forecast.workflow <- function(object, calibration_data, new_data = NULL
     # WORKFLOW MOLD
 
     # Contains $predictors, $outcomes, $blueprint
-    # mld <- object %>% workflows::extract_mold()
+    mld <- object %>% workflows::extract_mold()
 
-    # UPGRADE MOLD (TEMP FIX) ----
+    # UPGRADE BLUEPRINT ----
     # - models built with hardhat <1.0.0 have issue
     #   https://github.com/tidymodels/hardhat/issues/200
-    preprocessor <- workflows::extract_preprocessor(object)
-    mld          <- hardhat::mold(preprocessor, preprocessor$template)
+    mld$blueprint <- hardhat::refresh_blueprint(mld$blueprint)
 
     # NEW DATA
 

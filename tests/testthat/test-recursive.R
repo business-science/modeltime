@@ -329,5 +329,58 @@ test_that("Recursive Tests ", {
 })
 
 
+test_that("Recursive workflow preserves trained mold with step_scale", {
+
+  skip_on_cran()
+
+  FORECAST_HORIZON <- 12
+
+  lag_transformer <- function(data) {
+    data %>%
+      timetk::tk_augment_lags(value, .lags = 1:FORECAST_HORIZON)
+  }
+
+  m750_lagged <- m750 %>%
+    timetk::future_frame(.length_out = FORECAST_HORIZON, .bind_data = TRUE) %>%
+    dplyr::mutate(month_num = lubridate::month(date)) %>%
+    lag_transformer() %>%
+    dplyr::select(-id)
+
+  train_data  <- tidyr::drop_na(m750_lagged)
+  future_data <- m750_lagged %>% dplyr::filter(is.na(value))
+
+  # Fit on subset while recipe template holds full train_data
+  train_sub <- train_data %>% dplyr::slice(1:200)
+
+  rec_plain <- recipes::recipe(value ~ ., data = train_data) %>%
+    recipes::update_role(date, new_role = "time_index")
+  rec_scaled <- rec_plain %>%
+    recipes::step_scale(month_num)
+
+  spec_lm <- parsnip::linear_reg() %>% parsnip::set_engine("lm")
+
+  wf_plain <- workflows::workflow() %>%
+    workflows::add_recipe(rec_plain) %>%
+    workflows::add_model(spec_lm) %>%
+    generics::fit(train_sub) %>%
+    recursive(transform = lag_transformer, train_tail = tail(train_sub, FORECAST_HORIZON))
+
+  wf_scaled <- workflows::workflow() %>%
+    workflows::add_recipe(rec_scaled) %>%
+    workflows::add_model(spec_lm) %>%
+    generics::fit(train_sub) %>%
+    recursive(transform = lag_transformer, train_tail = tail(train_sub, FORECAST_HORIZON))
+
+  fc_tbl <- modeltime_table(wf_plain, wf_scaled) %>%
+    modeltime_forecast(new_data = future_data)
+
+  preds_plain  <- fc_tbl %>% dplyr::filter(.model_id == 1) %>% dplyr::pull(.value)
+  preds_scaled <- fc_tbl %>% dplyr::filter(.model_id == 2) %>% dplyr::pull(.value)
+
+  expect_equal(preds_scaled, preds_plain, tolerance = 1e-6)
+
+})
+
+
 
 
